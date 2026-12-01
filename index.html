@@ -186,6 +186,10 @@
                     class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] font-semibold rounded border border-slate-600 transition">
                     🎛️ ชดเชย
                 </button>
+                <button type="button" id="btn-ota-node2" onclick="app.openNodeOta()" title="เปิดหน้าอัปเดตเฟิร์มแวร์ ESP32 ผ่าน IP"
+                    class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition">
+                    ⚙️ OTA
+                </button>
                 <button type="button" onclick="app.testSiren()" title="ทดสอบเสียง"
                     class="hidden sm:inline-flex px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold rounded border border-slate-600 transition">
                     🔔
@@ -488,6 +492,7 @@
                 acknowledged: new Set(),
                 chart: null,
                 chartData: [],
+                chartDataByNode: {},
                 fetchingChart: false,
                 activeNode: 1,
                 pending: null,
@@ -500,7 +505,8 @@
                 syncingPins: false,
                 offsets: [0, 0, 0, 0, 0, 0],
                 editPinMode: false,
-                pins: {}
+                pins: {},
+                node2Ip: null
             };
 
             this.init();
@@ -524,6 +530,7 @@
             this.refs.btnAudio         = document.getElementById('btn-audio');
             this.refs.btnEditPin       = document.getElementById('btn-edit-pin');
             this.refs.btnSavePins      = document.getElementById('btn-save-pins');
+            this.refs.btnOtaNode2      = document.getElementById('btn-ota-node2');
             this.refs.pinCoordBar      = document.getElementById('pin-coord-bar');
             this.refs.pinCoordReadout  = document.getElementById('pin-coord-readout');
             this.refs.limitWarn        = document.getElementById('limit-warn');
@@ -569,6 +576,12 @@
                 const badge = this.refs.badges[i];
                 this.refs.ackBtns[i] = badge ? badge.querySelector('.ack-btn') : null;
             }
+        }
+
+        openNodeOta() {
+            const ip = this.state.node2Ip;
+            const url = ip ? `http://${ip}` : 'http://cm-iot-node2.local';
+            window.open(url, '_blank');
         }
 
         highlightBadge(nodeId, active) {
@@ -1352,6 +1365,14 @@
             if (!data || typeof data !== 'object') return;
             this.state.lastData = data;
             this.state.stale = false;
+
+            if (data.ip_node2 && typeof data.ip_node2 === 'string') {
+                this.state.node2Ip = data.ip_node2;
+                if (this.refs.btnOtaNode2) {
+                    this.refs.btnOtaNode2.title = `เปิดหน้า OTA Node 2 (http://${data.ip_node2})`;
+                }
+            }
+
             const { warn, crit } = this.getLimits();
             let anyCriticalUnacked = false;
             const now = new Date();
@@ -1501,17 +1522,19 @@
             this.showToast(`✕ รับทราบ alarm จุดที่ ${nodeId}`, 'info');
         }
 
-        // ---------- CHART ----------
+        // ---------- CHART (ดึงแยกตาม Node_1..Node_5 + เส้นกราฟต่อเนื่อง) ----------
         async openChart(nodeId) {
             this.state.activeNode = nodeId;
             this.refs.modalTitle.textContent = `Trend History - จุดที่ ${nodeId}`;
             this.refs.modal.classList.remove('hidden');
             this.refs.modal.classList.add('flex');
 
-            if (this.state.chartData.length > 0) {
+            const cached = this.state.chartDataByNode[nodeId];
+            if (Array.isArray(cached) && cached.length > 0) {
+                this.state.chartData = cached;
                 this.renderChart();
             } else if (!this.state.fetchingChart) {
-                await this.fetchHistoryData();
+                await this.fetchHistoryData(nodeId);
             }
         }
 
@@ -1521,11 +1544,13 @@
         }
 
         async refreshChart() {
+            const nodeId = this.state.activeNode;
+            this.state.chartDataByNode[nodeId] = [];
             this.state.chartData = [];
-            await this.fetchHistoryData();
+            await this.fetchHistoryData(nodeId);
         }
 
-        async fetchHistoryData() {
+        async fetchHistoryData(nodeId = this.state.activeNode) {
             if (this.state.fetchingChart) return;
             this.state.fetchingChart = true;
             this.refs.loadingText.classList.remove('hidden');
@@ -1533,15 +1558,18 @@
             try {
                 const controller = new AbortController();
                 const timeoutId = setTimeout(() => controller.abort(), this.config.FETCH_TIMEOUT);
-                const res = await fetch(this.config.SCRIPT_URL, { signal: controller.signal });
+                const res = await fetch(`${this.config.SCRIPT_URL}?node=${nodeId}`, { signal: controller.signal });
                 clearTimeout(timeoutId);
                 const data = await res.json();
 
                 if (!Array.isArray(data) || data.length === 0) {
-                    this.showToast('ยังไม่มีข้อมูลในระบบ', 'warn');
+                    this.showToast(`ยังไม่มีข้อมูลย้อนหลังของจุดที่ ${nodeId}`, 'warn');
                 } else {
-                    this.state.chartData = data;
-                    this.renderChart();
+                    this.state.chartDataByNode[nodeId] = data;
+                    if (this.state.activeNode === nodeId) {
+                        this.state.chartData = data;
+                        this.renderChart();
+                    }
                 }
             } catch (err) {
                 console.error('Fetch Error:', err);
@@ -1599,9 +1627,9 @@
                     data: {
                         labels,
                         datasets: [
-                            { label: 'อุณหภูมิ (°C)', data: dataT, borderColor: '#fbbf24', backgroundColor: 'rgba(251,191,36,0.1)',  yAxisID: 'y',  tension: 0.3, pointRadius: 1 },
-                            { label: 'ความชื้น (%)',  data: dataH, borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,0.1)',  yAxisID: 'y',  tension: 0.3, pointRadius: 1 },
-                            { label: 'เสียง (dBA)',   data: dataN, borderColor: '#fb7185', backgroundColor: 'rgba(251,113,133,0.1)', yAxisID: 'y1', tension: 0.3, pointRadius: 1 },
+                            { label: 'อุณหภูมิ (°C)', data: dataT, borderColor: '#fbbf24', backgroundColor: 'rgba(251,191,36,0.1)',  yAxisID: 'y',  tension: 0.3, pointRadius: 1, spanGaps: true },
+                            { label: 'ความชื้น (%)',  data: dataH, borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,0.1)',  yAxisID: 'y',  tension: 0.3, pointRadius: 1, spanGaps: true },
+                            { label: 'เสียง (dBA)',   data: dataN, borderColor: '#fb7185', backgroundColor: 'rgba(251,113,133,0.1)', yAxisID: 'y1', tension: 0.3, pointRadius: 1, spanGaps: true },
                             { label: `Warn (${warn} dBA)`, data: warnLine, borderColor: '#f59e0b', borderDash: [6, 4], borderWidth: 1.5, pointRadius: 0, fill: false, yAxisID: 'y1' },
                             { label: `Crit (${crit} dBA)`, data: critLine, borderColor: '#ef4444', borderDash: [3, 3], borderWidth: 1.5, pointRadius: 0, fill: false, yAxisID: 'y1' }
                         ]
