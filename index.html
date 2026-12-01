@@ -186,9 +186,15 @@
                     class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] font-semibold rounded border border-slate-600 transition">
                     🎛️ ชดเชย
                 </button>
-                <button type="button" id="btn-ota-node2" onclick="app.openNodeOta()" title="เปิดหน้าอัปเดตเฟิร์มแวร์ ESP32 ผ่าน IP"
-                    class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition">
-                    ⚙️ OTA
+                <button type="button" id="btn-ota-node1" onclick="app.openNodeOta(1)" title="เปิดหน้า OTA Node 1 (http://cm-iot-node1.local)"
+                    class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition inline-flex items-center gap-1">
+                    <span>⚙️ OTA N1</span>
+                    <span id="ip-node1" class="font-mono text-[10px] text-sky-300">--</span>
+                </button>
+                <button type="button" id="btn-ota-node2" onclick="app.openNodeOta(2)" title="เปิดหน้า OTA Node 2 (http://cm-iot-node2.local)"
+                    class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition inline-flex items-center gap-1">
+                    <span>⚙️ OTA N2</span>
+                    <span id="ip-node2" class="font-mono text-[10px] text-sky-300">--</span>
                 </button>
                 <button type="button" onclick="app.testSiren()" title="ทดสอบเสียง"
                     class="hidden sm:inline-flex px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold rounded border border-slate-600 transition">
@@ -452,6 +458,33 @@
         </div>
     </div>
 
+    <!-- OTA Modal -->
+    <div id="ota-modal" role="dialog" aria-modal="true" aria-labelledby="ota-title"
+        class="fixed inset-0 bg-black/80 z-50 hidden flex-col justify-center items-center p-2 md:p-6">
+        <div onclick="event.stopPropagation()"
+            class="bg-slate-900 border border-slate-600 rounded-xl w-full max-w-4xl h-[82dvh] p-3 md:p-4 shadow-2xl flex flex-col gap-2.5 relative">
+            <div class="flex justify-between items-center border-b border-slate-700 pb-2 gap-2">
+                <div class="flex items-center gap-2 min-w-0">
+                    <h2 id="ota-title" class="text-sm md:text-lg font-bold text-emerald-400 truncate">Maintenance & OTA - Node X</h2>
+                    <span id="ota-url-badge" class="hidden sm:inline-block text-[11px] font-mono bg-slate-800 text-sky-300 px-2 py-0.5 rounded border border-slate-700 truncate"></span>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <a id="ota-external-link" href="#" target="_blank" rel="noopener noreferrer"
+                        class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-semibold rounded border border-slate-600">
+                        ↗ เปิดแท็บใหม่
+                    </a>
+                    <button type="button" onclick="app.closeOtaModal()" aria-label="ปิดหน้าต่าง OTA"
+                        class="text-rose-400 hover:text-rose-300 font-bold text-2xl px-2 leading-none">&times;</button>
+                </div>
+            </div>
+
+            <div class="relative flex-1 min-h-0 w-full bg-slate-950 rounded-lg border border-slate-800 overflow-hidden">
+                <iframe id="ota-frame" src="about:blank" title="ESP32 OTA Dashboard"
+                    class="w-full h-full border-0 bg-slate-950"></iframe>
+            </div>
+        </div>
+    </div>
+
     <script>
     if (window.self !== window.top) {
         document.body.classList.add('in-iframe');
@@ -506,6 +539,7 @@
                 offsets: [0, 0, 0, 0, 0, 0],
                 editPinMode: false,
                 pins: {},
+                node1Ip: null,
                 node2Ip: null
             };
 
@@ -530,7 +564,10 @@
             this.refs.btnAudio         = document.getElementById('btn-audio');
             this.refs.btnEditPin       = document.getElementById('btn-edit-pin');
             this.refs.btnSavePins      = document.getElementById('btn-save-pins');
+            this.refs.btnOtaNode1      = document.getElementById('btn-ota-node1');
             this.refs.btnOtaNode2      = document.getElementById('btn-ota-node2');
+            this.refs.ipNode1          = document.getElementById('ip-node1');
+            this.refs.ipNode2          = document.getElementById('ip-node2');
             this.refs.pinCoordBar      = document.getElementById('pin-coord-bar');
             this.refs.pinCoordReadout  = document.getElementById('pin-coord-readout');
             this.refs.limitWarn        = document.getElementById('limit-warn');
@@ -543,6 +580,11 @@
             this.refs.mapImg           = document.getElementById('plant-map-img');
             this.refs.modal            = document.getElementById('chart-modal');
             this.refs.modalTitle       = document.getElementById('chart-title');
+            this.refs.otaModal         = document.getElementById('ota-modal');
+            this.refs.otaTitle         = document.getElementById('ota-title');
+            this.refs.otaUrlBadge      = document.getElementById('ota-url-badge');
+            this.refs.otaExternalLink  = document.getElementById('ota-external-link');
+            this.refs.otaFrame         = document.getElementById('ota-frame');
             this.refs.loadingText      = document.getElementById('loading-text');
             this.refs.timeRange        = document.getElementById('time-range');
             this.refs.toast            = document.getElementById('toast-container');
@@ -578,10 +620,27 @@
             }
         }
 
-        openNodeOta() {
-            const ip = this.state.node2Ip;
-            const url = ip ? `http://${ip}` : 'http://cm-iot-node2.local';
-            window.open(url, '_blank');
+        openNodeOta(nodeNum) {
+            const num = Number(nodeNum) === 1 ? 1 : 2;
+            const ip = num === 1 ? this.state.node1Ip : this.state.node2Ip;
+            const fallbackHost = num === 1 ? 'cm-iot-node1.local' : 'cm-iot-node2.local';
+            const url = ip ? `http://${ip}` : `http://${fallbackHost}`;
+
+            this.refs.otaTitle.textContent = `⚙️ Maintenance & OTA - Node ${num}`;
+            if (this.refs.otaUrlBadge) this.refs.otaUrlBadge.textContent = url;
+            if (this.refs.otaExternalLink) this.refs.otaExternalLink.href = url;
+            if (this.refs.otaFrame) this.refs.otaFrame.src = url;
+
+            this.refs.otaModal.classList.remove('hidden');
+            this.refs.otaModal.classList.add('flex');
+        }
+
+        closeOtaModal() {
+            this.refs.otaModal.classList.add('hidden');
+            this.refs.otaModal.classList.remove('flex');
+            if (this.refs.otaFrame) {
+                this.refs.otaFrame.src = 'about:blank';
+            }
         }
 
         highlightBadge(nodeId, active) {
@@ -1291,9 +1350,20 @@
                 }
             });
 
+            this.refs.otaModal.addEventListener('click', (e) => {
+                if (e.target === this.refs.otaModal) {
+                    this.closeOtaModal();
+                }
+            });
+
             document.addEventListener('keydown', (e) => {
-                if (e.key === 'Escape' && !this.refs.modal.classList.contains('hidden')) {
-                    this.closeChart();
+                if (e.key === 'Escape') {
+                    if (!this.refs.modal.classList.contains('hidden')) {
+                        this.closeChart();
+                    }
+                    if (!this.refs.otaModal.classList.contains('hidden')) {
+                        this.closeOtaModal();
+                    }
                 }
             });
         }
@@ -1366,8 +1436,16 @@
             this.state.lastData = data;
             this.state.stale = false;
 
+            if (data.ip_node1 && typeof data.ip_node1 === 'string') {
+                this.state.node1Ip = data.ip_node1;
+                if (this.refs.ipNode1) this.refs.ipNode1.textContent = data.ip_node1;
+                if (this.refs.btnOtaNode1) {
+                    this.refs.btnOtaNode1.title = `เปิดหน้า OTA Node 1 (http://${data.ip_node1})`;
+                }
+            }
             if (data.ip_node2 && typeof data.ip_node2 === 'string') {
                 this.state.node2Ip = data.ip_node2;
+                if (this.refs.ipNode2) this.refs.ipNode2.textContent = data.ip_node2;
                 if (this.refs.btnOtaNode2) {
                     this.refs.btnOtaNode2.title = `เปิดหน้า OTA Node 2 (http://${data.ip_node2})`;
                 }
