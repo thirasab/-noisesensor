@@ -1,0 +1,136 @@
+.hide-scroll::-webkit-scrollbar { display: none; }
+.hide-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+.cursor-grab { cursor: grab; }
+.cursor-grabbing { cursor: grabbing !important; }
+
+#map-scroll-wrapper {
+    touch-action: none;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+.map-container {
+    position: relative;
+    display: block;
+    align-self: flex-start;
+    flex-shrink: 0;
+    margin: auto;
+    line-height: 0;
+    --badge-scale: 1;
+}
+
+/* ===== Badge บนแผนที่ ===== */
+.sensor-badge {
+    position: absolute;
+    line-height: 1.2;
+    transform: translate(-50%, -50%) scale(var(--badge-scale));
+    transform-origin: center center;
+    transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+    cursor: pointer;
+    user-select: none;
+    z-index: 5;
+    backdrop-filter: blur(4px);
+}
+.sensor-badge:hover,
+.sensor-badge.is-highlighted {
+    z-index: 15;
+    transform: translate(-50%, -50%) scale(calc(var(--badge-scale) * 1.12));
+    border-color: #34d399 !important;
+    box-shadow: 0 0 18px rgba(52, 211, 153, 0.55);
+}
+.sensor-badge:active {
+    transform: translate(-50%, -50%) scale(calc(var(--badge-scale) * 0.94));
+    filter: brightness(1.2);
+}
+.sensor-badge:focus-visible {
+    outline: 2px solid #34d399;
+    outline-offset: 2px;
+    z-index: 15;
+}
+
+/* โหมดแก้ไขตำแหน่งการ์ด (Edit Pin Mode) */
+.edit-mode .sensor-badge {
+    cursor: move !important;
+    outline: 2px dashed #38bdf8;
+    outline-offset: 2px;
+    z-index: 20;
+}
+
+/* ===== Alarm states ===== */
+@keyframes scada-warn-pulse {
+    0%, 100% { border-color: #f59e0b; box-shadow: 0 0 10px rgba(245, 158, 11, 0.35); }
+    50% { border-color: #d97706; box-shadow: 0 0 4px rgba(245, 158, 11, 0.15); }
+}
+@keyframes scada-crit-blink {
+    0% { background-color: rgba(127, 29, 29, 0.95); border-color: #ef4444; box-shadow: 0 0 16px rgba(239, 68, 68, 0.6); }
+    50% { background-color: rgba(69, 10, 10, 0.92); border-color: #7f1d1d; box-shadow: none; }
+    100% { background-color: rgba(127, 29, 29, 0.95); border-color: #ef4444; box-shadow: 0 0 16px rgba(239, 68, 68, 0.6); }
+}
+.badge-warning { animation: scada-warn-pulse 1.5s infinite; }
+.badge-critical { animation: scada-crit-blink 0.8s infinite; color: #fca5a5; }
+
+.badge-warning-ack { border-color: #f59e0b !important; }
+.badge-critical-ack {
+    border-color: #ef4444 !important;
+    background-color: rgba(127, 29, 29, 0.95) !important;
+    color: #fca5a5;
+}
+
+.alarm-text { color: #fca5a5 !important; font-weight: 800; }
+.warn-text { color: #fbbf24 !important; font-weight: 800; }
+
+.ack-btn {
+    position: absolute;
+    top: -6px; right: -6px;
+    width: 17px; height: 17px;
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; font-weight: bold;
+    cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.4);
+    z-index: 2;
+    line-height: 1;
+}
+.ack-btn.warn { background: #f59e0b; color: #1c1917; }
+.ack-btn.crit { background: #ef4444; color: white; }
+
+.badge-ts { display: none; }
+@media (min-width: 768px) {
+    .badge-ts {
+        display: block;
+        position: absolute;
+        left: 0; right: 0;
+        bottom: -14px;
+        font-size: 8px;
+        line-height: 1;
+        color: #94a3b8;
+        text-align: center;
+        font-family: ui-monospace, monospace;
+        opacity: 0;
+        transition: opacity 0.15s ease;
+        pointer-events: none;
+        text-shadow: 0 0 3px #000, 0 0 3px #000;
+    }
+    .sensor-badge:hover .badge-ts,
+    .sensor-badge:focus-visible .badge-ts {
+        opacity: 1;
+    }
+}
+
+/* ซ่อนชื่อซ้ำซ้อนเมื่อฝังอยู่ใน iframe ของหน้าหลัก */
+body.in-iframe .brand-block { display: none; }
+
+.toast { animation: toastIn 0.3s ease-out; }
+@keyframes toastIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .badge-warning, .badge-critical { animation: none !important; }
+    .badge-critical { border-color: #ef4444; background-color: rgba(127,29,29,0.95); }
+    .badge-warning { border-color: #f59e0b; }
+    .sensor-badge { transition: none; }
+    .toast { animation: none; }
+    .badge-ts { transition: none; }
+}
