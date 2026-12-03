@@ -30,7 +30,6 @@
             --badge-scale: 1;
         }
 
-        /* ===== Badge บนแผนที่ ===== */
         .sensor-badge {
             position: absolute;
             line-height: 1.2;
@@ -59,7 +58,6 @@
             z-index: 15;
         }
 
-        /* โหมดแก้ไขตำแหน่งการ์ด (Edit Pin Mode) */
         .edit-mode .sensor-badge {
             cursor: move !important;
             outline: 2px dashed #38bdf8;
@@ -67,7 +65,6 @@
             z-index: 20;
         }
 
-        /* ===== Alarm states ===== */
         @keyframes scada-warn-pulse {
             0%, 100% { border-color: #f59e0b; box-shadow: 0 0 10px rgba(245, 158, 11, 0.35); }
             50% { border-color: #d97706; box-shadow: 0 0 4px rgba(245, 158, 11, 0.15); }
@@ -128,7 +125,6 @@
             }
         }
 
-        /* ซ่อนชื่อซ้ำซ้อนเมื่อฝังอยู่ใน iframe ของหน้าหลัก */
         body.in-iframe .brand-block { display: none; }
 
         .toast { animation: toastIn 0.3s ease-out; }
@@ -152,7 +148,6 @@
     <!-- Compact Single-Row Toolbar -->
     <header id="app-header" class="shrink-0 bg-slate-900/95 border border-slate-700/80 rounded-lg px-2.5 py-1.5 shadow-lg">
         <div class="flex flex-wrap items-center justify-between gap-2">
-            <!-- สถานะและชื่อระบบ -->
             <div class="flex items-center gap-2.5">
                 <div class="brand-block">
                     <h1 class="text-sm md:text-base font-bold text-emerald-400 tracking-wide leading-none">SCG CEMENT</h1>
@@ -160,7 +155,6 @@
                 <span class="text-[10px] md:text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700" id="connection-status" aria-live="polite">🟡 Connecting...</span>
             </div>
 
-            <!-- เกณฑ์แจ้งเตือน Warn / Crit -->
             <div class="flex items-center gap-2 bg-slate-800/90 px-2.5 py-1 rounded-md border border-slate-700">
                 <div class="flex items-center gap-1">
                     <label for="limit-warn" class="text-[10px] font-bold text-amber-400">⚠️ Warn</label>
@@ -176,7 +170,6 @@
                 <span id="alarm-sync-status" class="text-xs font-mono text-slate-300 pl-1" title="สถานะซิงก์ Google Sheet">⏳</span>
             </div>
 
-            <!-- ปุ่มเครื่องมือ -->
             <div class="flex items-center gap-1.5">
                 <button type="button" id="btn-edit-pin" onclick="app.toggleEditPin()" title="ลากย้ายตำแหน่งการ์ดบนแผนที่"
                     class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold rounded border border-slate-600 transition">
@@ -186,15 +179,17 @@
                     class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-emerald-300 text-[11px] font-semibold rounded border border-slate-600 transition">
                     🎛️ ชดเชย
                 </button>
-                <button type="button" id="btn-ota-node1" onclick="app.openNodeOta(1)" title="เปิดหน้า OTA Node 1 (http://cm-iot-node1.local)"
+                <button type="button" id="btn-ota-node1" onclick="app.openNodeOtaTab(1)" title="เปิดหน้า OTA Node 1 ในแท็บใหม่ (http://cm-iot-node1.local)"
                     class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition inline-flex items-center gap-1">
                     <span>⚙️ OTA N1</span>
                     <span id="ip-node1" class="font-mono text-[10px] text-sky-300">--</span>
+                    <span class="text-[10px] text-amber-400">↗</span>
                 </button>
-                <button type="button" id="btn-ota-node2" onclick="app.openNodeOta(2)" title="เปิดหน้า OTA Node 2 (http://cm-iot-node2.local)"
+                <button type="button" id="btn-ota-node2" onclick="app.openNodeOtaTab(2)" title="เปิดหน้า OTA Node 2 ในแท็บใหม่ (http://cm-iot-node2.local)"
                     class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition inline-flex items-center gap-1">
                     <span>⚙️ OTA N2</span>
                     <span id="ip-node2" class="font-mono text-[10px] text-sky-300">--</span>
+                    <span class="text-[10px] text-amber-400">↗</span>
                 </button>
                 <button type="button" onclick="app.testSiren()" title="ทดสอบเสียง"
                     class="hidden sm:inline-flex px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold rounded border border-slate-600 transition">
@@ -207,7 +202,6 @@
             </div>
         </div>
 
-        <!-- แถบตั้งค่าชดเชย Offset dBA แยกจุดที่ 1-5 -->
         <div id="calib-panel" class="hidden mt-1.5 pt-1.5 border-t border-slate-700/80">
             <div class="flex flex-wrap items-center justify-center gap-2 bg-slate-800/90 p-1.5 rounded border border-slate-600">
                 <span class="text-[10px] md:text-xs font-bold text-emerald-400">🎛️ Offset ชดเชย (dBA):</span>
@@ -238,7 +232,6 @@
             </div>
         </div>
 
-        <!-- แถบปรับและบันทึกพิกัดจุด 1-5 ลง Google Sheet -->
         <div id="pin-coord-bar" class="hidden mt-1.5 pt-1.5 border-t border-slate-700/80">
             <div class="flex flex-wrap items-center justify-center gap-2 bg-sky-950/70 p-1.5 rounded border border-sky-700 text-[10px] md:text-xs">
                 <span class="font-bold text-sky-300">📍 ลากการ์ด 1-5 ไปวางตรงจุด:</span>
@@ -257,7 +250,6 @@
         </div>
     </header>
 
-    <!-- แถบสรุปค่า 5 จุดแบบอ่านง่าย (Top Live KPI Cards) -->
     <section aria-label="สรุปค่าเซนเซอร์ทั้ง 5 จุด" class="shrink-0 grid grid-cols-5 gap-1.5">
         <div id="kpi-card-1" onclick="app.openChart(1)" onmouseenter="app.highlightBadge(1, true)" onmouseleave="app.highlightBadge(1, false)"
             class="bg-slate-900/90 hover:bg-slate-800/90 border border-slate-700/80 rounded-lg px-2 py-1.5 cursor-pointer transition flex flex-col justify-between">
@@ -342,14 +334,11 @@
 
     <div id="toast-container" class="fixed top-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
 
-    <!-- Map Area -->
     <main id="map-viewport" class="relative flex-1 min-h-0 w-full bg-slate-900 rounded-lg border border-slate-700/80 shadow-xl overflow-hidden">
-        <!-- แถบคำแนะนำแบบลอยมุมซ้ายล่าง -->
         <div class="hidden md:block absolute bottom-2 left-2 z-20 bg-slate-950/80 border border-slate-700/80 rounded px-2.5 py-1 text-[10px] text-slate-300 pointer-events-none">
             👆 แตะการ์ดดูกราฟ • 🤏 ซูม/ลากเลื่อน • ⚠️ Warn • 🚨 Crit
         </div>
 
-        <!-- แผงปุ่มซูม -->
         <div class="absolute top-2 right-2 z-20 flex flex-col gap-1 bg-slate-900/90 p-1 rounded-lg border border-slate-600 shadow-lg">
             <button type="button" onclick="app.zoomMap(25)" aria-label="ซูมเข้า" class="w-7 h-7 md:w-8 md:h-8 flex items-center justify-center bg-slate-700 hover:bg-emerald-600 active:bg-emerald-500 text-white font-bold rounded text-xs">➕</button>
             <button type="button" onclick="app.resetZoom()" aria-label="พอดีหน้าจอ" class="w-7 h-7 md:w-8 md:h-8 flex items-center justify-center bg-slate-700 hover:bg-blue-600 active:bg-blue-500 text-white font-bold rounded text-[10px]">FIT</button>
@@ -360,7 +349,6 @@
             <div id="map-container" class="map-container">
                 <img id="plant-map-img" src="map-bg.jpg" alt="Plant Map" class="w-full h-auto block opacity-90 pointer-events-none select-none">
 
-                <!-- จุดที่ 1 -->
                 <div id="badge-1" data-node="1" onclick="app.handleBadgeClick(1)" role="button" tabindex="0"
                     aria-label="จุดที่ 1 - ดูกราฟย้อนหลัง"
                     class="sensor-badge bg-slate-900/92 border-2 border-slate-500 rounded-md px-2 py-1 shadow-lg text-[11px] hover:border-emerald-400"
@@ -373,7 +361,6 @@
                     <div class="badge-ts"><span id="ts-1">--:--:--</span></div>
                 </div>
 
-                <!-- จุดที่ 2 -->
                 <div id="badge-2" data-node="2" onclick="app.handleBadgeClick(2)" role="button" tabindex="0"
                     aria-label="จุดที่ 2 - ดูกราฟย้อนหลัง"
                     class="sensor-badge bg-slate-900/92 border-2 border-slate-500 rounded-md px-2 py-1 shadow-lg text-[11px] hover:border-emerald-400"
@@ -386,7 +373,6 @@
                     <div class="badge-ts"><span id="ts-2">--:--:--</span></div>
                 </div>
 
-                <!-- จุดที่ 3 -->
                 <div id="badge-3" data-node="3" onclick="app.handleBadgeClick(3)" role="button" tabindex="0"
                     aria-label="จุดที่ 3 - ดูกราฟย้อนหลัง"
                     class="sensor-badge bg-slate-900/92 border-2 border-slate-500 rounded-md px-2 py-1 shadow-lg text-[11px] hover:border-emerald-400"
@@ -399,7 +385,6 @@
                     <div class="badge-ts"><span id="ts-3">--:--:--</span></div>
                 </div>
 
-                <!-- จุดที่ 4 -->
                 <div id="badge-4" data-node="4" onclick="app.handleBadgeClick(4)" role="button" tabindex="0"
                     aria-label="จุดที่ 4 - ดูกราฟย้อนหลัง"
                     class="sensor-badge bg-slate-900/92 border-2 border-slate-500 rounded-md px-2 py-1 shadow-lg text-[11px] hover:border-emerald-400"
@@ -412,7 +397,6 @@
                     <div class="badge-ts"><span id="ts-4">--:--:--</span></div>
                 </div>
 
-                <!-- จุดที่ 5 -->
                 <div id="badge-5" data-node="5" onclick="app.handleBadgeClick(5)" role="button" tabindex="0"
                     aria-label="จุดที่ 5 - ดูกราฟย้อนหลัง"
                     class="sensor-badge bg-slate-900/92 border-2 border-slate-500 rounded-md px-2 py-1 shadow-lg text-[11px] hover:border-emerald-400"
@@ -428,7 +412,6 @@
         </div>
     </main>
 
-    <!-- Chart Modal -->
     <div id="chart-modal" role="dialog" aria-modal="true" aria-labelledby="chart-title"
         class="fixed inset-0 bg-black/80 z-50 hidden flex-col justify-center items-center p-2 md:p-6">
         <div id="chart-modal-box" onclick="event.stopPropagation()"
@@ -458,33 +441,6 @@
         </div>
     </div>
 
-    <!-- OTA Modal -->
-    <div id="ota-modal" role="dialog" aria-modal="true" aria-labelledby="ota-title"
-        class="fixed inset-0 bg-black/80 z-50 hidden flex-col justify-center items-center p-2 md:p-6">
-        <div onclick="event.stopPropagation()"
-            class="bg-slate-900 border border-slate-600 rounded-xl w-full max-w-4xl h-[82dvh] p-3 md:p-4 shadow-2xl flex flex-col gap-2.5 relative">
-            <div class="flex justify-between items-center border-b border-slate-700 pb-2 gap-2">
-                <div class="flex items-center gap-2 min-w-0">
-                    <h2 id="ota-title" class="text-sm md:text-lg font-bold text-emerald-400 truncate">Maintenance & OTA - Node X</h2>
-                    <span id="ota-url-badge" class="hidden sm:inline-block text-[11px] font-mono bg-slate-800 text-sky-300 px-2 py-0.5 rounded border border-slate-700 truncate"></span>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                    <a id="ota-external-link" href="#" target="_blank" rel="noopener noreferrer"
-                        class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-xs font-semibold rounded border border-slate-600">
-                        ↗ เปิดแท็บใหม่
-                    </a>
-                    <button type="button" onclick="app.closeOtaModal()" aria-label="ปิดหน้าต่าง OTA"
-                        class="text-rose-400 hover:text-rose-300 font-bold text-2xl px-2 leading-none">&times;</button>
-                </div>
-            </div>
-
-            <div class="relative flex-1 min-h-0 w-full bg-slate-950 rounded-lg border border-slate-800 overflow-hidden">
-                <iframe id="ota-frame" src="about:blank" title="ESP32 OTA Dashboard"
-                    class="w-full h-full border-0 bg-slate-950"></iframe>
-            </div>
-        </div>
-    </div>
-
     <script>
     if (window.self !== window.top) {
         document.body.classList.add('in-iframe');
@@ -493,19 +449,20 @@
     class ScadaApp {
         constructor() {
             this.config = {
-                MQTT_URL:   'wss://da20fee687434cce93e355ebceb7da00.s2.eu.hivemq.cloud:8884/mqtt',
-                MQTT_TOPIC: 'scg/cement/environment_monitoring/#',
-                MQTT_USER:  'esp32_sensorMonitor',
-                MQTT_PASS:  'Mcl195088',
-                SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbx_q_ZFWH1iMhb_UZTEq2Ga-XUyj6P1u_Dw6bchAdSkv_M_OWR_oP9TDRfW_v7Phtei/exec',
-                NODE_COUNT: 5,
-                STALE_MS: 15000,
-                SIREN_INTERVAL: 600,
-                DEFAULT_WARN: 85,
-                DEFAULT_CRIT: 95,
-                FETCH_TIMEOUT: 10000,
-                ALARM_SYNC_MS: 30000,
-                BASE_MAP_WIDTH: 850,
+                MQTT_URL:         'wss://da20fee687434cce93e355ebceb7da00.s2.eu.hivemq.cloud:8884/mqtt',
+                MQTT_TOPIC:       'scg/cement/environment_monitoring/#',
+                MQTT_CONFIG_TOPIC:'scg/cement/environment_monitoring/config',
+                MQTT_USER:        'esp32_sensorMonitor',
+                MQTT_PASS:        'Mcl195088',
+                SCRIPT_URL:       'https://script.google.com/macros/s/AKfycbx_q_ZFWH1iMhb_UZTEq2Ga-XUyj6P1u_Dw6bchAdSkv_M_OWR_oP9TDRfW_v7Phtei/exec',
+                NODE_COUNT:       5,
+                STALE_MS:         15000,
+                SIREN_INTERVAL:   600,
+                DEFAULT_WARN:     85,
+                DEFAULT_CRIT:     95,
+                FETCH_TIMEOUT:    10000,
+                ALARM_SYNC_MS:    30000,
+                BASE_MAP_WIDTH:   850,
                 DEFAULT_PINS: {
                     1: { top: 75, left: 27 },
                     2: { top: 57, left: 38 },
@@ -580,11 +537,6 @@
             this.refs.mapImg           = document.getElementById('plant-map-img');
             this.refs.modal            = document.getElementById('chart-modal');
             this.refs.modalTitle       = document.getElementById('chart-title');
-            this.refs.otaModal         = document.getElementById('ota-modal');
-            this.refs.otaTitle         = document.getElementById('ota-title');
-            this.refs.otaUrlBadge      = document.getElementById('ota-url-badge');
-            this.refs.otaExternalLink  = document.getElementById('ota-external-link');
-            this.refs.otaFrame         = document.getElementById('ota-frame');
             this.refs.loadingText      = document.getElementById('loading-text');
             this.refs.timeRange        = document.getElementById('time-range');
             this.refs.toast            = document.getElementById('toast-container');
@@ -620,26 +572,17 @@
             }
         }
 
-        openNodeOta(nodeNum) {
+        openNodeOtaTab(nodeNum) {
             const num = Number(nodeNum) === 1 ? 1 : 2;
             const ip = num === 1 ? this.state.node1Ip : this.state.node2Ip;
             const fallbackHost = num === 1 ? 'cm-iot-node1.local' : 'cm-iot-node2.local';
             const url = ip ? `http://${ip}` : `http://${fallbackHost}`;
 
-            this.refs.otaTitle.textContent = `⚙️ Maintenance & OTA - Node ${num}`;
-            if (this.refs.otaUrlBadge) this.refs.otaUrlBadge.textContent = url;
-            if (this.refs.otaExternalLink) this.refs.otaExternalLink.href = url;
-            if (this.refs.otaFrame) this.refs.otaFrame.src = url;
-
-            this.refs.otaModal.classList.remove('hidden');
-            this.refs.otaModal.classList.add('flex');
-        }
-
-        closeOtaModal() {
-            this.refs.otaModal.classList.add('hidden');
-            this.refs.otaModal.classList.remove('flex');
-            if (this.refs.otaFrame) {
-                this.refs.otaFrame.src = 'about:blank';
+            const win = window.open(url, '_blank', 'noopener,noreferrer');
+            if (win) {
+                this.showToast(`↗ เปิดหน้า OTA Node ${num} (${url}) ในแท็บใหม่แล้ว`, 'info');
+            } else {
+                this.showToast(`⚠️ เบราว์เซอร์บล็อกแท็บใหม่ กรุณาอนุญาต Pop-up หรือเข้า ${url}`, 'warn');
             }
         }
 
@@ -847,7 +790,6 @@
             this.openChart(nodeId);
         }
 
-        // ---------- FIT TO SCREEN & DYNAMIC BADGE SCALING ----------
         setupFitAndScale() {
             const recalc = () => this.fitMapToViewport();
 
@@ -896,7 +838,6 @@
             this.fitMapToViewport();
         }
 
-        // ---------- SAFE NUMBER PARSER ----------
         parseSensorNumber(raw) {
             if (raw === undefined || raw === null || raw === '') return null;
             if (typeof raw === 'boolean') return null;
@@ -905,7 +846,6 @@
             return num;
         }
 
-        // ---------- AUDIO ----------
         toggleAudio() {
             if (!this.state.audioEnabled) {
                 if (!this.state.audioCtx) {
@@ -968,6 +908,38 @@
             this.showToast('🔔 ทดสอบเสียง', 'info');
         }
 
+        // ---------- REAL-TIME MQTT CONFIG PUBLISH ----------
+        publishConfigViaMqtt(warn, crit) {
+            if (!this.client || !this.client.connected) {
+                this.showToast('⚠️ MQTT ยังไม่เชื่อมต่อ จึงส่งค่า Offset สดไปบอร์ดไม่ได้', 'warn');
+                return false;
+            }
+            const payload = {
+                warn: warn,
+                crit: crit,
+                off1: this.state.offsets[1],
+                off2: this.state.offsets[2],
+                off3: this.state.offsets[3],
+                off4: this.state.offsets[4],
+                off5: this.state.offsets[5],
+                ts: Date.now()
+            };
+            this.client.publish(
+                this.config.MQTT_CONFIG_TOPIC,
+                JSON.stringify(payload),
+                { qos: 1, retain: true },
+                (err) => {
+                    if (err) {
+                        console.error('MQTT Config Publish Error:', err);
+                        this.showToast('⚠️ ส่งค่า Offset ผ่าน MQTT ไม่สำเร็จ', 'error');
+                    } else {
+                        this.showToast('⚡ ส่งค่า Offset ไปยัง ESP32 แบบเรียลไทม์ผ่าน MQTT แล้ว', 'success');
+                    }
+                }
+            );
+            return true;
+        }
+
         // ---------- ALARM LIMITS & CALIBRATION OFFSETS + GOOGLE SHEET SYNC ----------
         setupAlarmLimits() {
             const savedWarn = this.parseSensorNumber(localStorage.getItem('scada_limit_warn'));
@@ -994,6 +966,8 @@
                 if (this.state.chart && !this.refs.modal.classList.contains('hidden')) {
                     this.renderChart();
                 }
+
+                this.publishConfigViaMqtt(warn, crit);
 
                 if (this.state.saveAlarmTimer) clearTimeout(this.state.saveAlarmTimer);
                 this.refs.alarmSyncStatus.textContent = '⏳';
@@ -1029,6 +1003,8 @@
             if (this.state.lastData) this.applyData(this.state.lastData);
 
             const { warn, crit } = this.getLimits();
+            this.publishConfigViaMqtt(warn, crit);
+
             if (this.state.saveAlarmTimer) clearTimeout(this.state.saveAlarmTimer);
             this.saveConfigToSheet(warn, crit);
         }
@@ -1144,7 +1120,6 @@
             return { warn, crit };
         }
 
-        // ---------- MAP ZOOM / PAN / PINCH-TO-ZOOM ----------
         setupMapZoom() {
             const slider = this.refs.mapScroll;
 
@@ -1329,7 +1304,6 @@
             this.refs.mapScroll.scrollTop = 0;
         }
 
-        // ---------- A11Y & MODAL DISMISS ----------
         setupBadgeKeyboard() {
             for (let i = 1; i <= this.config.NODE_COUNT; i++) {
                 const badge = this.refs.badges[i];
@@ -1350,25 +1324,15 @@
                 }
             });
 
-            this.refs.otaModal.addEventListener('click', (e) => {
-                if (e.target === this.refs.otaModal) {
-                    this.closeOtaModal();
-                }
-            });
-
             document.addEventListener('keydown', (e) => {
                 if (e.key === 'Escape') {
                     if (!this.refs.modal.classList.contains('hidden')) {
                         this.closeChart();
                     }
-                    if (!this.refs.otaModal.classList.contains('hidden')) {
-                        this.closeOtaModal();
-                    }
                 }
             });
         }
 
-        // ---------- MQTT ----------
         setupMQTT() {
             const options = {
                 clientId: 'scada_web_' + Math.random().toString(16).substring(2, 8),
@@ -1397,6 +1361,7 @@
             });
             client.on('message', (topic, payload) => {
                 if (!topic.includes('scg/cement/environment_monitoring')) return;
+                if (topic === this.config.MQTT_CONFIG_TOPIC) return;
                 try {
                     const data = JSON.parse(payload.toString());
                     if (!data || typeof data !== 'object') return;
@@ -1421,7 +1386,6 @@
             this.refs.status.className = map[color] || map.emerald;
         }
 
-        // ---------- DATA UPDATE (debounced) ----------
         queueUpdate(data) {
             this.state.pending = data;
             if (this.state.rafId) return;
@@ -1440,14 +1404,14 @@
                 this.state.node1Ip = data.ip_node1;
                 if (this.refs.ipNode1) this.refs.ipNode1.textContent = data.ip_node1;
                 if (this.refs.btnOtaNode1) {
-                    this.refs.btnOtaNode1.title = `เปิดหน้า OTA Node 1 (http://${data.ip_node1})`;
+                    this.refs.btnOtaNode1.title = `เปิดหน้า OTA Node 1 ในแท็บใหม่ (http://${data.ip_node1})`;
                 }
             }
             if (data.ip_node2 && typeof data.ip_node2 === 'string') {
                 this.state.node2Ip = data.ip_node2;
                 if (this.refs.ipNode2) this.refs.ipNode2.textContent = data.ip_node2;
                 if (this.refs.btnOtaNode2) {
-                    this.refs.btnOtaNode2.title = `เปิดหน้า OTA Node 2 (http://${data.ip_node2})`;
+                    this.refs.btnOtaNode2.title = `เปิดหน้า OTA Node 2 ในแท็บใหม่ (http://${data.ip_node2})`;
                 }
             }
 
@@ -1593,14 +1557,12 @@
             this.stopSiren();
         }
 
-        // ---------- ACK ----------
         acknowledge(nodeId) {
             this.state.acknowledged.add(nodeId);
             if (this.state.lastData) this.applyData(this.state.lastData);
             this.showToast(`✕ รับทราบ alarm จุดที่ ${nodeId}`, 'info');
         }
 
-        // ---------- CHART (ดึงแยกตาม Node_1..Node_5 + เส้นกราฟต่อเนื่อง) ----------
         async openChart(nodeId) {
             this.state.activeNode = nodeId;
             this.refs.modalTitle.textContent = `Trend History - จุดที่ ${nodeId}`;
@@ -1727,7 +1689,6 @@
             }
         }
 
-        // ---------- TOAST ----------
         showToast(message, type = 'info') {
             const colors = {
                 info:    'bg-blue-600',
