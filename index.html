@@ -40,7 +40,7 @@
             </div>
 
             <!-- ปุ่มเครื่องมือ -->
-            <div class="flex items-center gap-1.5">
+            <div class="flex flex-wrap items-center gap-1 sm:gap-1.5">
                 <button type="button" id="btn-edit-pin" onclick="app.toggleEditPin()" title="ลากย้ายตำแหน่งการ์ดบนแผนที่"
                     class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-sky-300 text-[11px] font-semibold rounded border border-slate-600 transition">
                     📍 ย้ายจุด
@@ -50,23 +50,23 @@
                     🎛️ ชดเชย
                 </button>
                 <button type="button" id="btn-ota-node1" onclick="app.openNodeOtaTab(1)" title="เปิดหน้า OTA Node 1 ในแท็บใหม่ (http://cm-iot-node1.local)"
-                    class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition inline-flex items-center gap-1">
+                    class="px-1.5 sm:px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition inline-flex items-center gap-1">
                     <span>⚙️ OTA N1</span>
-                    <span id="ip-node1" class="font-mono text-[10px] text-sky-300">--</span>
-                    <span class="text-[10px] text-amber-400">↗</span>
+                    <span id="ip-node1" class="hidden sm:inline font-mono text-[10px] text-sky-300">--</span>
+                    <span class="hidden sm:inline text-[10px] text-amber-400">↗</span>
                 </button>
                 <button type="button" id="btn-ota-node2" onclick="app.openNodeOtaTab(2)" title="เปิดหน้า OTA Node 2 ในแท็บใหม่ (http://cm-iot-node2.local)"
-                    class="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition inline-flex items-center gap-1">
+                    class="px-1.5 sm:px-2 py-1 bg-slate-800 hover:bg-slate-700 text-amber-300 text-[11px] font-semibold rounded border border-slate-600 transition inline-flex items-center gap-1">
                     <span>⚙️ OTA N2</span>
-                    <span id="ip-node2" class="font-mono text-[10px] text-sky-300">--</span>
-                    <span class="text-[10px] text-amber-400">↗</span>
+                    <span id="ip-node2" class="hidden sm:inline font-mono text-[10px] text-sky-300">--</span>
+                    <span class="hidden sm:inline text-[10px] text-amber-400">↗</span>
                 </button>
                 <button type="button" onclick="app.testSiren()" title="ทดสอบเสียง"
                     class="hidden sm:inline-flex px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold rounded border border-slate-600 transition">
                     🔔
                 </button>
                 <button type="button" id="btn-audio" onclick="app.toggleAudio()"
-                    class="px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold rounded border border-rose-400 shadow transition">
+                    class="px-2 sm:px-2.5 py-1 bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold rounded border border-rose-400 shadow transition whitespace-nowrap">
                     🔇 เสียง: ปิด
                 </button>
             </div>
@@ -327,3 +327,4 @@
     <script src="app.js"></script>
 </body>
 </html>
+
