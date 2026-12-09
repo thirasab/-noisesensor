@@ -2,9 +2,40 @@ if (window.self !== window.top) {
     document.body.classList.add('in-iframe');
 }
 
+const DEFAULT_SCADA_CONFIG = {
+    MQTT_URL:          'wss://da20fee687434cce93e355ebceb7da00.s2.eu.hivemq.cloud:8884/mqtt',
+    MQTT_TOPIC:        'scg/cement/environment_monitoring/#',
+    MQTT_CONFIG_TOPIC: 'scg/cement/environment_monitoring/config',
+    MQTT_USER:         'esp32_sensorMonitor',
+    MQTT_PASS:         'Mcl195088',
+    SCRIPT_URL:        'https://script.google.com/macros/s/AKfycbx_q_ZFWH1iMhb_UZTEq2Ga-XUyj6P1u_Dw6bchAdSkv_M_OWR_oP9TDRfW_v7Phtei/exec',
+    NODE_COUNT:        5,
+    STALE_MS:          15000,
+    SIREN_INTERVAL:    600,
+    DEFAULT_WARN:      85,
+    DEFAULT_CRIT:      95,
+    FETCH_TIMEOUT:     10000,
+    ALARM_SYNC_MS:     30000,
+    BASE_MAP_WIDTH:    850,
+    DEFAULT_PINS: {
+        1: { top: 75, left: 27 },
+        2: { top: 57, left: 38 },
+        3: { top: 44, left: 52 },
+        4: { top: 19, left: 63 },
+        5: { top: 10, left: 78 }
+    }
+};
+
 class ScadaApp {
-    constructor() {
-        this.config = window.SCADA_CONFIG;
+    constructor(customConfig = null) {
+        const externalConfig = customConfig || window.SCADA_CONFIG || {};
+        this.config = Object.assign({}, DEFAULT_SCADA_CONFIG, externalConfig, {
+            DEFAULT_PINS: Object.assign(
+                {},
+                DEFAULT_SCADA_CONFIG.DEFAULT_PINS,
+                externalConfig.DEFAULT_PINS || {}
+            )
+        });
 
         this.refs = {};
         this.state = {
@@ -27,6 +58,8 @@ class ScadaApp {
             saveAlarmTimer: null,
             syncingAlarm: false,
             syncingPins: false,
+            pendingConfigUntil: 0,
+            configVersion: 0,
             offsets: [0, 0, 0, 0, 0, 0],
             editPinMode: false,
             pins: {},
@@ -106,6 +139,15 @@ class ScadaApp {
         }
     }
 
+    markConfigPending(holdMs = 5000) {
+        this.state.pendingConfigUntil = Date.now() + holdMs;
+        this.state.configVersion += 1;
+    }
+
+    isConfigPending() {
+        return Date.now() < (this.state.pendingConfigUntil || 0);
+    }
+
     openNodeOtaTab(nodeNum) {
         const num = Number(nodeNum) === 1 ? 1 : 2;
         const ip = num === 1 ? this.state.node1Ip : this.state.node2Ip;
@@ -134,7 +176,7 @@ class ScadaApp {
         } catch (e) {}
 
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
-            const def = this.config.DEFAULT_PINS[i];
+            const def = this.config.DEFAULT_PINS[i] || { top: 50, left: 50 };
             const top = (saved && saved[i] && Number.isFinite(Number(saved[i].top))) ? Number(saved[i].top) : def.top;
             const left = (saved && saved[i] && Number.isFinite(Number(saved[i].left))) ? Number(saved[i].left) : def.left;
             this.state.pins[i] = { top, left };
@@ -179,7 +221,8 @@ class ScadaApp {
 
     resetPinPositions() {
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
-            this.state.pins[i] = { ...this.config.DEFAULT_PINS[i] };
+            const def = this.config.DEFAULT_PINS[i] || { top: 50, left: 50 };
+            this.state.pins[i] = { ...def };
             this.applyPinStyle(i);
         }
         localStorage.setItem('scada_pin_positions', JSON.stringify(this.state.pins));
@@ -199,7 +242,7 @@ class ScadaApp {
             clearTimeout(timeoutId);
             const data = await res.json();
 
-            if (data && data.pins) {
+            if (data && data.pins && !this.state.editPinMode) {
                 let changed = false;
                 for (let i = 1; i <= this.config.NODE_COUNT; i++) {
                     const remotePin = data.pins[i] || data.pins[String(i)];
@@ -295,11 +338,13 @@ class ScadaApp {
         const onPointerUp = () => {
             if (!draggingNode) return;
             draggingNode = null;
+            this.markConfigPending(4000);
             localStorage.setItem('scada_pin_positions', JSON.stringify(this.state.pins));
         };
 
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
             const badge = this.refs.badges[i];
+            if (!badge) continue;
             badge.addEventListener('mousedown', (e) => {
                 if (!this.state.editPinMode) return;
                 e.stopPropagation();
@@ -328,13 +373,13 @@ class ScadaApp {
     setupFitAndScale() {
         const recalc = () => this.fitMapToViewport();
 
-        if (this.refs.mapImg.complete && this.refs.mapImg.naturalWidth > 0) {
+        if (this.refs.mapImg && this.refs.mapImg.complete && this.refs.mapImg.naturalWidth > 0) {
             recalc();
-        } else {
+        } else if (this.refs.mapImg) {
             this.refs.mapImg.addEventListener('load', recalc);
         }
 
-        if (window.ResizeObserver) {
+        if (window.ResizeObserver && this.refs.mapViewport) {
             const ro = new ResizeObserver(() => recalc());
             ro.observe(this.refs.mapViewport);
         } else {
@@ -345,7 +390,7 @@ class ScadaApp {
     fitMapToViewport() {
         const vp = this.refs.mapViewport;
         const img = this.refs.mapImg;
-        if (!vp || !img) return;
+        if (!vp || !img || !this.refs.mapContainer) return;
 
         const vpW = vp.clientWidth;
         const vpH = vp.clientHeight;
@@ -369,6 +414,7 @@ class ScadaApp {
     }
 
     toggleCalibPanel() {
+        if (!this.refs.calibPanel) return;
         this.refs.calibPanel.classList.toggle('hidden');
         this.fitMapToViewport();
     }
@@ -449,8 +495,8 @@ class ScadaApp {
     setupAlarmLimits() {
         const savedWarn = this.parseSensorNumber(localStorage.getItem('scada_limit_warn'));
         const savedCrit = this.parseSensorNumber(localStorage.getItem('scada_limit_crit'));
-        if (savedWarn !== null) this.refs.limitWarn.value = savedWarn;
-        if (savedCrit !== null) this.refs.limitCrit.value = savedCrit;
+        if (savedWarn !== null && this.refs.limitWarn) this.refs.limitWarn.value = savedWarn;
+        if (savedCrit !== null && this.refs.limitCrit) this.refs.limitCrit.value = savedCrit;
 
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
             const savedOff = this.parseSensorNumber(localStorage.getItem('scada_offset_' + i));
@@ -461,9 +507,11 @@ class ScadaApp {
         }
 
         const onUserChange = () => {
+            this.markConfigPending(6000);
+
             const { warn, crit } = this.getLimits();
-            this.refs.limitWarn.value = warn;
-            this.refs.limitCrit.value = crit;
+            if (this.refs.limitWarn) this.refs.limitWarn.value = warn;
+            if (this.refs.limitCrit) this.refs.limitCrit.value = crit;
             localStorage.setItem('scada_limit_warn', String(warn));
             localStorage.setItem('scada_limit_crit', String(crit));
 
@@ -475,21 +523,21 @@ class ScadaApp {
             this.publishConfigToMqtt(warn, crit);
 
             if (this.state.saveAlarmTimer) clearTimeout(this.state.saveAlarmTimer);
-            this.refs.alarmSyncStatus.textContent = '⏳';
+            if (this.refs.alarmSyncStatus) this.refs.alarmSyncStatus.textContent = '⏳';
             this.state.saveAlarmTimer = setTimeout(() => {
                 this.saveConfigToSheet(warn, crit);
             }, 500);
         };
 
-        this.refs.limitWarn.addEventListener('change', onUserChange);
-        this.refs.limitCrit.addEventListener('change', onUserChange);
+        if (this.refs.limitWarn) this.refs.limitWarn.addEventListener('change', onUserChange);
+        if (this.refs.limitCrit) this.refs.limitCrit.addEventListener('change', onUserChange);
 
         this.fetchAlarmLimitsFromSheet(true);
         setInterval(() => {
             const activeEl = document.activeElement;
             if (activeEl === this.refs.limitWarn || activeEl === this.refs.limitCrit) return;
             if (this.refs.offInputs.includes(activeEl)) return;
-            if (this.state.saveAlarmTimer) return;
+            if (this.state.saveAlarmTimer || this.isConfigPending()) return;
             this.fetchAlarmLimitsFromSheet(false);
             this.fetchPinsFromSheet(false);
         }, this.config.ALARM_SYNC_MS);
@@ -509,6 +557,7 @@ class ScadaApp {
             off3: this.state.offsets[3],
             off4: this.state.offsets[4],
             off5: this.state.offsets[5],
+            ver: this.state.configVersion,
             ts: Date.now()
         });
 
@@ -523,11 +572,14 @@ class ScadaApp {
     }
 
     saveCalibration() {
+        this.markConfigPending(6000);
+
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
-            let val = this.parseSensorNumber(this.refs.offInputs[i].value);
+            const inputEl = this.refs.offInputs[i];
+            let val = inputEl ? this.parseSensorNumber(inputEl.value) : this.state.offsets[i];
             if (val === null) val = 0;
             val = Math.max(-30, Math.min(30, val));
-            this.refs.offInputs[i].value = val;
+            if (inputEl) inputEl.value = val;
             this.state.offsets[i] = val;
             localStorage.setItem('scada_offset_' + i, String(val));
         }
@@ -543,6 +595,9 @@ class ScadaApp {
 
     async fetchAlarmLimitsFromSheet(isInitial = false) {
         if (this.state.syncingAlarm) return;
+        if (!isInitial && (this.isConfigPending() || this.state.saveAlarmTimer)) return;
+
+        const requestStartedAt = Date.now();
         this.state.syncingAlarm = true;
         try {
             const controller = new AbortController();
@@ -553,17 +608,26 @@ class ScadaApp {
             clearTimeout(timeoutId);
             const data = await res.json();
 
+            // กันคำตอบเก่าที่ค้างอยู่มาทับค่าที่ผู้ใช้เพิ่งเปลี่ยนระหว่างรอคำตอบ
+            if (!isInitial && (this.isConfigPending() || this.state.saveAlarmTimer || requestStartedAt < (this.state.pendingConfigUntil - 6000))) {
+                return;
+            }
+
             const remoteWarn = this.parseSensorNumber(data.warn);
             const remoteCrit = this.parseSensorNumber(data.crit);
             let changed = false;
 
             if (remoteWarn !== null && remoteCrit !== null) {
-                const currentWarn = Number(this.refs.limitWarn.value);
-                const currentCrit = Number(this.refs.limitCrit.value);
+                const currentWarn = this.refs.limitWarn ? Number(this.refs.limitWarn.value) : remoteWarn;
+                const currentCrit = this.refs.limitCrit ? Number(this.refs.limitCrit.value) : remoteCrit;
                 if (currentWarn !== remoteWarn || currentCrit !== remoteCrit) changed = true;
 
-                this.refs.limitWarn.value = remoteWarn;
-                this.refs.limitCrit.value = remoteCrit;
+                if (this.refs.limitWarn && document.activeElement !== this.refs.limitWarn) {
+                    this.refs.limitWarn.value = remoteWarn;
+                }
+                if (this.refs.limitCrit && document.activeElement !== this.refs.limitCrit) {
+                    this.refs.limitCrit.value = remoteCrit;
+                }
                 localStorage.setItem('scada_limit_warn', String(remoteWarn));
                 localStorage.setItem('scada_limit_crit', String(remoteCrit));
             }
@@ -572,7 +636,9 @@ class ScadaApp {
                 const remoteOff = this.parseSensorNumber(data['off' + i]);
                 if (remoteOff !== null && this.state.offsets[i] !== remoteOff) {
                     this.state.offsets[i] = remoteOff;
-                    if (this.refs.offInputs[i]) this.refs.offInputs[i].value = remoteOff;
+                    if (this.refs.offInputs[i] && document.activeElement !== this.refs.offInputs[i]) {
+                        this.refs.offInputs[i].value = remoteOff;
+                    }
                     localStorage.setItem('scada_offset_' + i, String(remoteOff));
                     changed = true;
                 }
@@ -584,16 +650,20 @@ class ScadaApp {
                     this.renderChart();
                 }
                 if (!isInitial) {
-                    this.showToast(`🔄 ซิงก์ค่าตั้งและชดเชย dBA จาก Sheet แล้ว`, 'info');
+                    this.showToast('🔄 ซิงก์ค่าตั้งและชดเชย dBA จาก Sheet แล้ว', 'info');
                 }
             }
 
-            this.refs.alarmSyncStatus.textContent = '☁️';
-            this.refs.alarmSyncStatus.title = 'ซิงก์กับ Google Sheet แล้ว';
+            if (this.refs.alarmSyncStatus) {
+                this.refs.alarmSyncStatus.textContent = '☁️';
+                this.refs.alarmSyncStatus.title = 'ซิงก์กับ Google Sheet แล้ว';
+            }
         } catch (err) {
             console.error('Fetch Alarm Config Error:', err);
-            this.refs.alarmSyncStatus.textContent = '⚠️';
-            this.refs.alarmSyncStatus.title = 'ดึงค่าจาก Sheet ไม่สำเร็จ';
+            if (this.refs.alarmSyncStatus) {
+                this.refs.alarmSyncStatus.textContent = '⚠️';
+                this.refs.alarmSyncStatus.title = 'ดึงค่าจาก Sheet ไม่สำเร็จ';
+            }
         } finally {
             this.state.syncingAlarm = false;
         }
@@ -602,7 +672,8 @@ class ScadaApp {
     async saveConfigToSheet(warn, crit) {
         this.state.saveAlarmTimer = null;
         this.state.syncingAlarm = true;
-        this.refs.alarmSyncStatus.textContent = '⏳';
+        if (this.refs.alarmSyncStatus) this.refs.alarmSyncStatus.textContent = '⏳';
+
         try {
             const controller = new AbortController();
             const timeoutId = setTimeout(() => controller.abort(), this.config.FETCH_TIMEOUT);
@@ -617,7 +688,8 @@ class ScadaApp {
                     off2: this.state.offsets[2],
                     off3: this.state.offsets[3],
                     off4: this.state.offsets[4],
-                    off5: this.state.offsets[5]
+                    off5: this.state.offsets[5],
+                    ver: this.state.configVersion
                 }),
                 signal: controller.signal
             });
@@ -625,16 +697,22 @@ class ScadaApp {
             const result = await res.json();
 
             if (result && result.status === 'ok') {
-                this.refs.alarmSyncStatus.textContent = '☁️';
-                this.refs.alarmSyncStatus.title = 'บันทึกลง Google Sheet แล้ว';
+                this.state.pendingConfigUntil = Date.now() + 2000;
+                if (this.refs.alarmSyncStatus) {
+                    this.refs.alarmSyncStatus.textContent = '☁️';
+                    this.refs.alarmSyncStatus.title = 'บันทึกลง Google Sheet แล้ว';
+                }
                 this.showToast(`☁️ บันทึกเกณฑ์ (${warn}/${crit} dBA) และค่าชดเชยลง Sheet แล้ว`, 'success');
             } else {
                 throw new Error('Invalid response');
             }
         } catch (err) {
             console.error('Save Config Error:', err);
-            this.refs.alarmSyncStatus.textContent = '⚠️';
-            this.refs.alarmSyncStatus.title = 'บันทึกไม่สำเร็จ';
+            this.state.pendingConfigUntil = Date.now() + 8000;
+            if (this.refs.alarmSyncStatus) {
+                this.refs.alarmSyncStatus.textContent = '⚠️';
+                this.refs.alarmSyncStatus.title = 'บันทึกไม่สำเร็จ';
+            }
             this.showToast('⚠️ บันทึกลง Sheet ไม่สำเร็จ', 'error');
         } finally {
             this.state.syncingAlarm = false;
@@ -642,8 +720,8 @@ class ScadaApp {
     }
 
     getLimits() {
-        let warn = this.parseSensorNumber(this.refs.limitWarn.value);
-        let crit = this.parseSensorNumber(this.refs.limitCrit.value);
+        let warn = this.refs.limitWarn ? this.parseSensorNumber(this.refs.limitWarn.value) : null;
+        let crit = this.refs.limitCrit ? this.parseSensorNumber(this.refs.limitCrit.value) : null;
         if (warn === null) warn = this.config.DEFAULT_WARN;
         if (crit === null) crit = this.config.DEFAULT_CRIT;
         warn = Math.max(30, Math.min(150, warn));
@@ -655,6 +733,7 @@ class ScadaApp {
     // ---------- MAP ZOOM / PAN / PINCH-TO-ZOOM ----------
     setupMapZoom() {
         const slider = this.refs.mapScroll;
+        if (!slider) return;
 
         let isMouseDown = false;
         let wasDragging = false;
@@ -801,6 +880,7 @@ class ScadaApp {
     zoomAtPoint(newZoom, focusX, focusY) {
         const slider = this.refs.mapScroll;
         const container = this.refs.mapContainer;
+        if (!slider || !container) return;
 
         const oldW = container.offsetWidth || 1;
         const oldH = container.offsetHeight || 1;
@@ -825,6 +905,7 @@ class ScadaApp {
 
     zoomMap(stepPercent) {
         const slider = this.refs.mapScroll;
+        if (!slider) return;
         const delta = stepPercent / 100;
         const targetZoom = Math.max(1, Math.min(4, this.state.mapZoom + delta));
         this.zoomAtPoint(targetZoom, slider.clientWidth / 2, slider.clientHeight / 2);
@@ -833,8 +914,10 @@ class ScadaApp {
     resetZoom() {
         this.state.mapZoom = 1;
         this.fitMapToViewport();
-        this.refs.mapScroll.scrollLeft = 0;
-        this.refs.mapScroll.scrollTop = 0;
+        if (this.refs.mapScroll) {
+            this.refs.mapScroll.scrollLeft = 0;
+            this.refs.mapScroll.scrollTop = 0;
+        }
     }
 
     // ---------- A11Y & MODAL DISMISS ----------
@@ -852,6 +935,7 @@ class ScadaApp {
     }
 
     setupModalDismiss() {
+        if (!this.refs.modal) return;
         this.refs.modal.addEventListener('click', (e) => {
             if (e.target === this.refs.modal) {
                 this.closeChart();
@@ -912,6 +996,7 @@ class ScadaApp {
     }
 
     updateStatus(text, color) {
+        if (!this.refs.status) return;
         const map = {
             emerald: 'text-[10px] md:text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-700/70 text-emerald-400',
             amber:   'text-[10px] md:text-xs font-bold px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-700/70 text-amber-400',
@@ -971,8 +1056,8 @@ class ScadaApp {
             const tStr = valT !== null ? valT.toFixed(1) : '--';
             const hStr = valH !== null ? valH.toFixed(1) : '--';
 
-            this.refs.valsT[i].textContent = tStr;
-            this.refs.valsH[i].textContent = hStr;
+            if (this.refs.valsT[i]) this.refs.valsT[i].textContent = tStr;
+            if (this.refs.valsH[i]) this.refs.valsH[i].textContent = hStr;
             if (this.refs.kpiT[i]) this.refs.kpiT[i].textContent = tStr;
             if (this.refs.kpiH[i]) this.refs.kpiH[i].textContent = hStr;
 
@@ -982,6 +1067,8 @@ class ScadaApp {
             const kpiDot = this.refs.kpiDots[i];
             const badge = this.refs.badges[i];
             const ackBtn = this.refs.ackBtns[i];
+
+            if (!badge || !elN) continue;
 
             badge.classList.remove(
                 'badge-warning', 'badge-critical',
@@ -1065,9 +1152,12 @@ class ScadaApp {
         this.updateStatus('🟠 Stale Data', 'amber');
 
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
-            this.refs.valsT[i].textContent = '--';
-            this.refs.valsH[i].textContent = '--';
-            this.refs.valsN[i].textContent = '--';
+            if (this.refs.valsT[i]) this.refs.valsT[i].textContent = '--';
+            if (this.refs.valsH[i]) this.refs.valsH[i].textContent = '--';
+            if (this.refs.valsN[i]) {
+                this.refs.valsN[i].textContent = '--';
+                this.refs.valsN[i].classList.remove('alarm-text', 'warn-text');
+            }
             if (this.refs.kpiT[i]) this.refs.kpiT[i].textContent = '--';
             if (this.refs.kpiH[i]) this.refs.kpiH[i].textContent = '--';
             if (this.refs.kpiN[i]) {
@@ -1083,9 +1173,10 @@ class ScadaApp {
 
             const badge = this.refs.badges[i];
             const ackBtn = this.refs.ackBtns[i];
-            badge.classList.remove('badge-warning', 'badge-critical', 'badge-warning-ack', 'badge-critical-ack');
-            badge.classList.add('bg-slate-900/92', 'border-slate-500');
-            this.refs.valsN[i].classList.remove('alarm-text', 'warn-text');
+            if (badge) {
+                badge.classList.remove('badge-warning', 'badge-critical', 'badge-warning-ack', 'badge-critical-ack');
+                badge.classList.add('bg-slate-900/92', 'border-slate-500');
+            }
             if (ackBtn) ackBtn.classList.add('hidden');
         }
         this.state.acknowledged.clear();
@@ -1103,9 +1194,11 @@ class ScadaApp {
     // ---------- CHART (ดึงแยกตาม Node_1..Node_5 + เส้นกราฟต่อเนื่อง) ----------
     async openChart(nodeId) {
         this.state.activeNode = nodeId;
-        this.refs.modalTitle.textContent = `Trend History - จุดที่ ${nodeId}`;
-        this.refs.modal.classList.remove('hidden');
-        this.refs.modal.classList.add('flex');
+        if (this.refs.modalTitle) this.refs.modalTitle.textContent = `Trend History - จุดที่ ${nodeId}`;
+        if (this.refs.modal) {
+            this.refs.modal.classList.remove('hidden');
+            this.refs.modal.classList.add('flex');
+        }
 
         const cached = this.state.chartDataByNode[nodeId];
         if (Array.isArray(cached) && cached.length > 0) {
@@ -1117,6 +1210,7 @@ class ScadaApp {
     }
 
     closeChart() {
+        if (!this.refs.modal) return;
         this.refs.modal.classList.add('hidden');
         this.refs.modal.classList.remove('flex');
     }
@@ -1131,7 +1225,7 @@ class ScadaApp {
     async fetchHistoryData(nodeId = this.state.activeNode) {
         if (this.state.fetchingChart) return;
         this.state.fetchingChart = true;
-        this.refs.loadingText.classList.remove('hidden');
+        if (this.refs.loadingText) this.refs.loadingText.classList.remove('hidden');
 
         try {
             const controller = new AbortController();
@@ -1156,15 +1250,15 @@ class ScadaApp {
                 'error'
             );
         } finally {
-            this.refs.loadingText.classList.add('hidden');
+            if (this.refs.loadingText) this.refs.loadingText.classList.add('hidden');
             this.state.fetchingChart = false;
         }
     }
 
     renderChart() {
-        if (!Array.isArray(this.state.chartData) || this.state.chartData.length === 0) return;
+        if (!Array.isArray(this.state.chartData) || this.state.chartData.length === 0 || !this.refs.canvas) return;
 
-        const hours = parseInt(this.refs.timeRange.value, 10) || 24;
+        const hours = this.refs.timeRange ? (parseInt(this.refs.timeRange.value, 10) || 24) : 24;
         const now = Date.now();
         const filtered = this.state.chartData.filter(row => {
             if (!row || !row.time) return false;
@@ -1229,6 +1323,7 @@ class ScadaApp {
 
     // ---------- TOAST ----------
     showToast(message, type = 'info') {
+        if (!this.refs.toast) return;
         const colors = {
             info:    'bg-blue-600',
             warn:    'bg-amber-600',
@@ -1248,4 +1343,5 @@ class ScadaApp {
     }
 }
 
-const app = new ScadaApp();
+window.SCADA_CONFIG = Object.assign({}, DEFAULT_SCADA_CONFIG, window.SCADA_CONFIG || {});
+const app = new ScadaApp(window.SCADA_CONFIG);
