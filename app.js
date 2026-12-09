@@ -11,6 +11,7 @@ const DEFAULT_SCADA_CONFIG = {
     SCRIPT_URL:        'https://script.google.com/macros/s/AKfycbx_q_ZFWH1iMhb_UZTEq2Ga-XUyj6P1u_Dw6bchAdSkv_M_OWR_oP9TDRfW_v7Phtei/exec',
     NODE_COUNT:        5,
     STALE_MS:          15000,
+    STALE_RELOAD_MS:   30000,
     SIREN_INTERVAL:    600,
     DEFAULT_WARN:      85,
     DEFAULT_CRIT:      95,
@@ -44,6 +45,9 @@ class ScadaApp {
             alarmInterval: null,
             dataTimeout: null,
             stale: true,
+            staleSince: null,
+            lastStaleHealAt: 0,
+            staleReloadTimer: null,
             acknowledged: new Set(),
             chart: null,
             chartData: [],
@@ -146,6 +150,47 @@ class ScadaApp {
 
     isConfigPending() {
         return Date.now() < (this.state.pendingConfigUntil || 0);
+    }
+
+    // ---------- STALE DATA AUTO-HEAL & AUTO-RELOAD ----------
+    scheduleStaleRecovery() {
+        const now = Date.now();
+        if (!this.state.staleSince) {
+            this.state.staleSince = now;
+        }
+
+        if (this.client && !this.client.connected && (now - this.state.lastStaleHealAt > 5000)) {
+            this.state.lastStaleHealAt = now;
+            try {
+                this.client.reconnect();
+            } catch (e) {
+                console.error('MQTT reconnect trigger error:', e);
+            }
+        }
+
+        if (!this.state.staleReloadTimer) {
+            const reloadDelay = Number(this.config.STALE_RELOAD_MS) || 30000;
+            this.state.staleReloadTimer = setTimeout(() => {
+                this.state.staleReloadTimer = null;
+                if (!this.state.stale) return;
+
+                const modalOpen = this.refs.modal && !this.refs.modal.classList.contains('hidden');
+                if (this.state.editPinMode || modalOpen) {
+                    this.scheduleStaleRecovery();
+                    return;
+                }
+
+                window.location.reload();
+            }, reloadDelay);
+        }
+    }
+
+    clearStaleRecoveryTimer() {
+        this.state.staleSince = null;
+        if (this.state.staleReloadTimer) {
+            clearTimeout(this.state.staleReloadTimer);
+            this.state.staleReloadTimer = null;
+        }
     }
 
     openNodeOtaTab(nodeNum) {
@@ -608,7 +653,6 @@ class ScadaApp {
             clearTimeout(timeoutId);
             const data = await res.json();
 
-            // กันคำตอบเก่าที่ค้างอยู่มาทับค่าที่ผู้ใช้เพิ่งเปลี่ยนระหว่างรอคำตอบ
             if (!isInitial && (this.isConfigPending() || this.state.saveAlarmTimer || requestStartedAt < (this.state.pendingConfigUntil - 6000))) {
                 return;
             }
@@ -1020,6 +1064,7 @@ class ScadaApp {
         if (!data || typeof data !== 'object') return;
         this.state.lastData = data;
         this.state.stale = false;
+        this.clearStaleRecoveryTimer();
 
         if (data.ip_node1 && typeof data.ip_node1 === 'string') {
             this.state.node1Ip = data.ip_node1;
@@ -1182,6 +1227,7 @@ class ScadaApp {
         this.state.acknowledged.clear();
         this.state.criticalActive = false;
         this.stopSiren();
+        this.scheduleStaleRecovery();
     }
 
     // ---------- ACK ----------
