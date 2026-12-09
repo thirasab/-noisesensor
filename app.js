@@ -10,7 +10,7 @@ const DEFAULT_SCADA_CONFIG = {
     MQTT_PASS:         'Mcl195088',
     SCRIPT_URL:        'https://script.google.com/macros/s/AKfycbx_q_ZFWH1iMhb_UZTEq2Ga-XUyj6P1u_Dw6bchAdSkv_M_OWR_oP9TDRfW_v7Phtei/exec',
     NODE_COUNT:        5,
-    STALE_MS:          15000,
+    STALE_MS:          30000,
     SIREN_INTERVAL:    600,
     DEFAULT_WARN:      85,
     DEFAULT_CRIT:      95,
@@ -428,6 +428,12 @@ class ScadaApp {
         const num = Number(raw);
         if (!Number.isFinite(num) || num === -99) return null;
         return num;
+    }
+
+    isExplicitErrorCode(raw) {
+        if (raw === undefined || raw === null || raw === '') return false;
+        const num = Number(raw);
+        return Number.isFinite(num) && num === -99;
     }
 
     // ---------- AUDIO ----------
@@ -1046,7 +1052,7 @@ class ScadaApp {
                     anyFresh = true;
                 } else {
                     anyExpired = true;
-                    this.clearNodeDisplay(i);
+                    this.clearNodeDisplay(i, 'stale');
                 }
             }
 
@@ -1060,34 +1066,47 @@ class ScadaApp {
         }, 1000);
     }
 
-    clearNodeDisplay(nodeId) {
-        if (this.refs.valsT[nodeId]) this.refs.valsT[nodeId].textContent = '--';
-        if (this.refs.valsH[nodeId]) this.refs.valsH[nodeId].textContent = '--';
+    clearNodeDisplay(nodeId, reason = 'stale') {
+        const isStale = reason === 'stale';
+        const placeholder = isStale ? '--' : 'ERR';
+
+        if (this.refs.valsT[nodeId]) this.refs.valsT[nodeId].textContent = placeholder;
+        if (this.refs.valsH[nodeId]) this.refs.valsH[nodeId].textContent = placeholder;
         if (this.refs.valsN[nodeId]) {
-            this.refs.valsN[nodeId].textContent = '--';
+            this.refs.valsN[nodeId].textContent = placeholder;
             this.refs.valsN[nodeId].classList.remove('alarm-text', 'warn-text');
         }
-        if (this.refs.kpiT[nodeId]) this.refs.kpiT[nodeId].textContent = '--';
-        if (this.refs.kpiH[nodeId]) this.refs.kpiH[nodeId].textContent = '--';
+        if (this.refs.kpiT[nodeId]) this.refs.kpiT[nodeId].textContent = placeholder;
+        if (this.refs.kpiH[nodeId]) this.refs.kpiH[nodeId].textContent = placeholder;
         if (this.refs.kpiN[nodeId]) {
-            this.refs.kpiN[nodeId].textContent = '--';
-            this.refs.kpiN[nodeId].className = 'text-sm md:text-xl font-extrabold font-mono text-slate-100 leading-none';
+            this.refs.kpiN[nodeId].textContent = placeholder;
+            this.refs.kpiN[nodeId].className = isStale
+                ? 'text-sm md:text-xl font-extrabold font-mono text-slate-100 leading-none'
+                : 'text-sm md:text-xl font-extrabold font-mono text-amber-400 leading-none';
         }
-        if (this.refs.kpiDot[nodeId]) this.refs.kpiDot[nodeId].className = 'w-2 h-2 rounded-full bg-slate-600';
+        if (this.refs.kpiDot[nodeId]) {
+            this.refs.kpiDot[nodeId].className = isStale
+                ? 'w-2 h-2 rounded-full bg-slate-600'
+                : 'w-2 h-2 rounded-full bg-amber-400';
+        }
         if (this.refs.kpiCards[nodeId]) {
             this.refs.kpiCards[nodeId].classList.remove('border-amber-500', 'border-rose-500', 'bg-rose-950/40', 'bg-amber-950/30');
-            this.refs.kpiCards[nodeId].classList.add('border-slate-700/80');
+            this.refs.kpiCards[nodeId].classList.add(isStale ? 'border-slate-700/80' : 'border-amber-500/80');
         }
-        if (this.refs.timestamps[nodeId]) this.refs.timestamps[nodeId].textContent = '--:--:--';
+        if (isStale && this.refs.timestamps[nodeId]) {
+            this.refs.timestamps[nodeId].textContent = '--:--:--';
+        }
 
         const badge = this.refs.badges[nodeId];
         const ackBtn = this.refs.ackBtns[nodeId];
         if (badge) {
             badge.classList.remove('badge-warning', 'badge-critical', 'badge-warning-ack', 'badge-critical-ack');
-            badge.classList.add('bg-slate-900/92', 'border-slate-500');
+            badge.classList.add('bg-slate-900/92', isStale ? 'border-slate-500' : 'border-amber-500/80');
+            badge.setAttribute('data-state', isStale ? 'stale' : 'sensor-err');
+            badge.title = isStale ? `จุดที่ ${nodeId}: ขาดการส่งข้อมูล (Stale)` : `จุดที่ ${nodeId}: โหนดออนไลน์ แต่เซนเซอร์อ่านไม่ได้ (-99)`;
         }
         if (ackBtn) ackBtn.classList.add('hidden');
-        this.state.acknowledged.delete(nodeId);
+        if (isStale) this.state.acknowledged.delete(nodeId);
     }
 
     updateStatus(text, color) {
@@ -1137,13 +1156,21 @@ class ScadaApp {
 
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
             if (!this.isNodeFresh(i)) {
-                this.clearNodeDisplay(i);
+                this.clearNodeDisplay(i, 'stale');
                 continue;
             }
 
-            const valT = this.parseSensorNumber(data['t' + i]);
-            const valH = this.parseSensorNumber(data['h' + i]);
-            const rawOrCompN = this.parseSensorNumber(data['n' + i]);
+            const rawT = data['t' + i];
+            const rawH = data['h' + i];
+            const rawN = data['n' + i];
+
+            const isErrT = this.isExplicitErrorCode(rawT);
+            const isErrH = this.isExplicitErrorCode(rawH);
+            const isErrN = this.isExplicitErrorCode(rawN);
+
+            const valT = this.parseSensorNumber(rawT);
+            const valH = this.parseSensorNumber(rawH);
+            const rawOrCompN = this.parseSensorNumber(rawN);
 
             let valN = null;
             if (rawOrCompN !== null) {
@@ -1152,8 +1179,8 @@ class ScadaApp {
                 valN = Math.max(30, Math.min(130, rawOrCompN - espAppliedOff + webTargetOff));
             }
 
-            const tStr = valT !== null ? valT.toFixed(1) : '--';
-            const hStr = valH !== null ? valH.toFixed(1) : '--';
+            const tStr = valT !== null ? valT.toFixed(1) : (isErrT ? 'ERR' : '--');
+            const hStr = valH !== null ? valH.toFixed(1) : (isErrH ? 'ERR' : '--');
 
             if (this.refs.valsT[i]) this.refs.valsT[i].textContent = tStr;
             if (this.refs.valsH[i]) this.refs.valsH[i].textContent = hStr;
@@ -1172,16 +1199,26 @@ class ScadaApp {
             badge.classList.remove(
                 'badge-warning', 'badge-critical',
                 'badge-warning-ack', 'badge-critical-ack',
-                'bg-slate-900/92', 'border-slate-500'
+                'bg-slate-900/92', 'border-slate-500', 'border-amber-500/80'
             );
             elN.classList.remove('alarm-text', 'warn-text');
 
+            const hasAnySensorError = isErrT || isErrH || isErrN;
+
             if (kpiCard) {
-                kpiCard.classList.remove('border-amber-500', 'border-rose-500', 'bg-rose-950/40', 'bg-amber-950/30');
-                kpiCard.classList.add('border-slate-700/80');
+                kpiCard.classList.remove('border-amber-500', 'border-rose-500', 'bg-rose-950/40', 'bg-amber-950/30', 'border-amber-500/80');
+                kpiCard.classList.add(hasAnySensorError ? 'border-amber-500/80' : 'border-slate-700/80');
             }
-            if (kpiN) kpiN.className = 'text-sm md:text-xl font-extrabold font-mono text-slate-100 leading-none';
-            if (kpiDot) kpiDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+            if (kpiN) {
+                kpiN.className = isErrN
+                    ? 'text-sm md:text-xl font-extrabold font-mono text-amber-400 leading-none'
+                    : 'text-sm md:text-xl font-extrabold font-mono text-slate-100 leading-none';
+            }
+            if (kpiDot) {
+                kpiDot.className = hasAnySensorError
+                    ? 'w-2 h-2 rounded-full bg-amber-400'
+                    : 'w-2 h-2 rounded-full bg-emerald-400';
+            }
 
             if (valN !== null) {
                 const nStr = valN.toFixed(1);
@@ -1193,7 +1230,7 @@ class ScadaApp {
                     badge.classList.add(isAcked ? 'badge-critical-ack' : 'badge-critical');
                     elN.classList.add('alarm-text');
                     if (kpiCard) {
-                        kpiCard.classList.remove('border-slate-700/80');
+                        kpiCard.classList.remove('border-slate-700/80', 'border-amber-500/80');
                         kpiCard.classList.add('border-rose-500', 'bg-rose-950/40');
                     }
                     if (kpiN) kpiN.className = 'text-sm md:text-xl font-extrabold font-mono text-rose-400 leading-none';
@@ -1209,7 +1246,7 @@ class ScadaApp {
                     badge.classList.add(isAcked ? 'badge-warning-ack' : 'badge-warning');
                     elN.classList.add('warn-text');
                     if (kpiCard) {
-                        kpiCard.classList.remove('border-slate-700/80');
+                        kpiCard.classList.remove('border-slate-700/80', 'border-amber-500/80');
                         kpiCard.classList.add('border-amber-500', 'bg-amber-950/30');
                     }
                     if (kpiN) kpiN.className = 'text-sm md:text-xl font-extrabold font-mono text-amber-400 leading-none';
@@ -1222,17 +1259,33 @@ class ScadaApp {
                     }
                 } else {
                     this.state.acknowledged.delete(i);
-                    badge.classList.add('bg-slate-900/92', 'border-slate-500');
+                    badge.classList.add('bg-slate-900/92', hasAnySensorError ? 'border-amber-500/80' : 'border-slate-500');
                     if (ackBtn) ackBtn.classList.add('hidden');
                 }
             } else {
-                elN.textContent = '--';
-                if (kpiN) kpiN.textContent = '--';
-                if (kpiDot) kpiDot.className = 'w-2 h-2 rounded-full bg-slate-600';
+                const nPlaceholder = isErrN ? 'ERR' : '--';
+                elN.textContent = nPlaceholder;
+                if (isErrN) elN.classList.add('warn-text');
+                if (kpiN) {
+                    kpiN.textContent = nPlaceholder;
+                    kpiN.className = isErrN
+                        ? 'text-sm md:text-xl font-extrabold font-mono text-amber-400 leading-none'
+                        : 'text-sm md:text-xl font-extrabold font-mono text-slate-100 leading-none';
+                }
+                if (kpiDot) {
+                    kpiDot.className = hasAnySensorError
+                        ? 'w-2 h-2 rounded-full bg-amber-400'
+                        : 'w-2 h-2 rounded-full bg-slate-600';
+                }
                 this.state.acknowledged.delete(i);
-                badge.classList.add('bg-slate-900/92', 'border-slate-500');
+                badge.classList.add('bg-slate-900/92', hasAnySensorError ? 'border-amber-500/80' : 'border-slate-500');
                 if (ackBtn) ackBtn.classList.add('hidden');
             }
+
+            badge.setAttribute('data-state', hasAnySensorError ? 'sensor-err' : 'live');
+            badge.title = hasAnySensorError
+                ? `จุดที่ ${i}: โหนดออนไลน์ (อัปเดต ${ts}) แต่เซนเซอร์อ่านไม่ได้ (-99)`
+                : `จุดที่ ${i}: ปกติ (อัปเดต ${ts})`;
 
             if (this.refs.timestamps[i]) this.refs.timestamps[i].textContent = ts;
         }
@@ -1249,7 +1302,7 @@ class ScadaApp {
         this.state.stale = true;
         this.state.lastSeenByNode = {};
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
-            this.clearNodeDisplay(i);
+            this.clearNodeDisplay(i, 'stale');
         }
         this.state.criticalActive = false;
         this.stopSiren();
