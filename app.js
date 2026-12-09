@@ -42,7 +42,9 @@ class ScadaApp {
             audioEnabled: false,
             audioCtx: null,
             alarmInterval: null,
-            dataTimeout: null,
+            staleCheckTimer: null,
+            mqttConnected: false,
+            lastSeenByNode: {},
             stale: true,
             acknowledged: new Set(),
             chart: null,
@@ -608,7 +610,6 @@ class ScadaApp {
             clearTimeout(timeoutId);
             const data = await res.json();
 
-            // กันคำตอบเก่าที่ค้างอยู่มาทับค่าที่ผู้ใช้เพิ่งเปลี่ยนระหว่างรอคำตอบ
             if (!isInitial && (this.isConfigPending() || this.state.saveAlarmTimer || requestStartedAt < (this.state.pendingConfigUntil - 6000))) {
                 return;
             }
@@ -951,7 +952,7 @@ class ScadaApp {
         });
     }
 
-    // ---------- MQTT ----------
+    // ---------- MQTT & PER-NODE STALE WATCHER ----------
     setupMQTT() {
         const options = {
             clientId: 'scada_web_' + Math.random().toString(16).substring(2, 8),
@@ -965,16 +966,23 @@ class ScadaApp {
         this.client = client;
 
         client.on('connect', () => {
+            this.state.mqttConnected = true;
             this.updateStatus('🟢 Live', 'emerald');
             client.subscribe(this.config.MQTT_TOPIC, { qos: 0 });
+            this.startStaleWatcher();
         });
-        client.on('reconnect', () => this.updateStatus('🟡 Reconnecting...', 'amber'));
+        client.on('reconnect', () => {
+            this.state.mqttConnected = false;
+            this.updateStatus('🟡 Reconnecting...', 'amber');
+        });
         client.on('offline', () => {
+            this.state.mqttConnected = false;
             this.updateStatus('🔴 Offline', 'red');
             this.clearStaleData();
         });
         client.on('error', (err) => {
             console.error('MQTT Error:', err);
+            this.state.mqttConnected = false;
             this.updateStatus('🔴 Error', 'red');
             this.clearStaleData();
         });
@@ -985,14 +993,101 @@ class ScadaApp {
                 const data = JSON.parse(payload.toString());
                 if (!data || typeof data !== 'object') return;
                 const merged = Object.assign({}, this.state.lastData || {}, data);
+                this.markNodesSeenFromPayload(topic, data);
                 this.queueUpdate(merged);
+                this.state.stale = false;
                 this.updateStatus('🟢 Live', 'emerald');
-                if (this.state.dataTimeout) clearTimeout(this.state.dataTimeout);
-                this.state.dataTimeout = setTimeout(() => this.clearStaleData(), this.config.STALE_MS);
             } catch (e) {
                 console.error('Parse JSON error:', e);
             }
         });
+    }
+
+    markNodesSeenFromPayload(topic, data) {
+        const now = Date.now();
+        const isNode1Topic = /\/node1(\/|$)/i.test(topic);
+        const isNode2Topic = /\/node2(\/|$)/i.test(topic);
+
+        for (let i = 1; i <= this.config.NODE_COUNT; i++) {
+            const hasNodeFields =
+                data['n' + i] !== undefined ||
+                data['t' + i] !== undefined ||
+                data['h' + i] !== undefined;
+
+            const matchesTopicGroup =
+                (isNode1Topic && i === 1) ||
+                (isNode2Topic && i >= 2);
+
+            if (hasNodeFields || matchesTopicGroup) {
+                this.state.lastSeenByNode[i] = now;
+            }
+        }
+    }
+
+    isNodeFresh(nodeId) {
+        const seenAt = this.state.lastSeenByNode[nodeId] || 0;
+        return seenAt > 0 && (Date.now() - seenAt) <= this.config.STALE_MS;
+    }
+
+    startStaleWatcher() {
+        if (this.state.staleCheckTimer) clearInterval(this.state.staleCheckTimer);
+        this.state.staleCheckTimer = setInterval(() => {
+            if (!this.state.mqttConnected) return;
+
+            const now = Date.now();
+            let anyFresh = false;
+            let anyExpired = false;
+
+            for (let i = 1; i <= this.config.NODE_COUNT; i++) {
+                const seenAt = this.state.lastSeenByNode[i] || 0;
+                if (seenAt <= 0) continue;
+
+                if ((now - seenAt) <= this.config.STALE_MS) {
+                    anyFresh = true;
+                } else {
+                    anyExpired = true;
+                    this.clearNodeDisplay(i);
+                }
+            }
+
+            if (!anyFresh && anyExpired) {
+                this.state.stale = true;
+                this.updateStatus('🟠 Stale Data', 'amber');
+            } else if (anyFresh) {
+                this.state.stale = false;
+                this.updateStatus('🟢 Live', 'emerald');
+            }
+        }, 1000);
+    }
+
+    clearNodeDisplay(nodeId) {
+        if (this.refs.valsT[nodeId]) this.refs.valsT[nodeId].textContent = '--';
+        if (this.refs.valsH[nodeId]) this.refs.valsH[nodeId].textContent = '--';
+        if (this.refs.valsN[nodeId]) {
+            this.refs.valsN[nodeId].textContent = '--';
+            this.refs.valsN[nodeId].classList.remove('alarm-text', 'warn-text');
+        }
+        if (this.refs.kpiT[nodeId]) this.refs.kpiT[nodeId].textContent = '--';
+        if (this.refs.kpiH[nodeId]) this.refs.kpiH[nodeId].textContent = '--';
+        if (this.refs.kpiN[nodeId]) {
+            this.refs.kpiN[nodeId].textContent = '--';
+            this.refs.kpiN[nodeId].className = 'text-sm md:text-xl font-extrabold font-mono text-slate-100 leading-none';
+        }
+        if (this.refs.kpiDot[nodeId]) this.refs.kpiDot[nodeId].className = 'w-2 h-2 rounded-full bg-slate-600';
+        if (this.refs.kpiCards[nodeId]) {
+            this.refs.kpiCards[nodeId].classList.remove('border-amber-500', 'border-rose-500', 'bg-rose-950/40', 'bg-amber-950/30');
+            this.refs.kpiCards[nodeId].classList.add('border-slate-700/80');
+        }
+        if (this.refs.timestamps[nodeId]) this.refs.timestamps[nodeId].textContent = '--:--:--';
+
+        const badge = this.refs.badges[nodeId];
+        const ackBtn = this.refs.ackBtns[nodeId];
+        if (badge) {
+            badge.classList.remove('badge-warning', 'badge-critical', 'badge-warning-ack', 'badge-critical-ack');
+            badge.classList.add('bg-slate-900/92', 'border-slate-500');
+        }
+        if (ackBtn) ackBtn.classList.add('hidden');
+        this.state.acknowledged.delete(nodeId);
     }
 
     updateStatus(text, color) {
@@ -1019,7 +1114,6 @@ class ScadaApp {
     applyData(data) {
         if (!data || typeof data !== 'object') return;
         this.state.lastData = data;
-        this.state.stale = false;
 
         if (data.ip_node1 && typeof data.ip_node1 === 'string') {
             this.state.node1Ip = data.ip_node1;
@@ -1042,6 +1136,11 @@ class ScadaApp {
         const ts = now.toLocaleTimeString('th-TH', { hour12: false });
 
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
+            if (!this.isNodeFresh(i)) {
+                this.clearNodeDisplay(i);
+                continue;
+            }
+
             const valT = this.parseSensorNumber(data['t' + i]);
             const valH = this.parseSensorNumber(data['h' + i]);
             const rawOrCompN = this.parseSensorNumber(data['n' + i]);
@@ -1148,38 +1247,10 @@ class ScadaApp {
 
     clearStaleData() {
         this.state.stale = true;
-        this.state.dataTimeout = null;
-        this.updateStatus('🟠 Stale Data', 'amber');
-
+        this.state.lastSeenByNode = {};
         for (let i = 1; i <= this.config.NODE_COUNT; i++) {
-            if (this.refs.valsT[i]) this.refs.valsT[i].textContent = '--';
-            if (this.refs.valsH[i]) this.refs.valsH[i].textContent = '--';
-            if (this.refs.valsN[i]) {
-                this.refs.valsN[i].textContent = '--';
-                this.refs.valsN[i].classList.remove('alarm-text', 'warn-text');
-            }
-            if (this.refs.kpiT[i]) this.refs.kpiT[i].textContent = '--';
-            if (this.refs.kpiH[i]) this.refs.kpiH[i].textContent = '--';
-            if (this.refs.kpiN[i]) {
-                this.refs.kpiN[i].textContent = '--';
-                this.refs.kpiN[i].className = 'text-sm md:text-xl font-extrabold font-mono text-slate-100 leading-none';
-            }
-            if (this.refs.kpiDot[i]) this.refs.kpiDot[i].className = 'w-2 h-2 rounded-full bg-slate-600';
-            if (this.refs.kpiCards[i]) {
-                this.refs.kpiCards[i].classList.remove('border-amber-500', 'border-rose-500', 'bg-rose-950/40', 'bg-amber-950/30');
-                this.refs.kpiCards[i].classList.add('border-slate-700/80');
-            }
-            if (this.refs.timestamps[i]) this.refs.timestamps[i].textContent = '--:--:--';
-
-            const badge = this.refs.badges[i];
-            const ackBtn = this.refs.ackBtns[i];
-            if (badge) {
-                badge.classList.remove('badge-warning', 'badge-critical', 'badge-warning-ack', 'badge-critical-ack');
-                badge.classList.add('bg-slate-900/92', 'border-slate-500');
-            }
-            if (ackBtn) ackBtn.classList.add('hidden');
+            this.clearNodeDisplay(i);
         }
-        this.state.acknowledged.clear();
         this.state.criticalActive = false;
         this.stopSiren();
     }
